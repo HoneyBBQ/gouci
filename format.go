@@ -3,8 +3,6 @@ package gouci
 import (
 	"bytes"
 	"io"
-
-	"github.com/honeybbq/gouci/internal/errs"
 )
 
 // Format serializes p into clean canonical /etc/config/<pkg> format (without a
@@ -23,7 +21,7 @@ func (p *Package) Format() ([]byte, error) {
 // header. It returns ErrInvalidName if p.Name() is empty or invalid.
 func (p *Package) Export() ([]byte, error) {
 	if !validatePackageName(p.name) {
-		return nil, errs.Wrapf(ErrInvalidName, "invalid package name %q", p.name)
+		return nil, wrapErr(ErrInvalidName, "invalid package name %q", p.name)
 	}
 	var buf bytes.Buffer
 	buf.WriteString("package ")
@@ -67,13 +65,13 @@ func (p *Package) formatSections(buf *bytes.Buffer) error {
 
 func formatSection(buf *bytes.Buffer, s *Section) error {
 	if !validateType(s.typ) {
-		return errs.Wrapf(ErrInvalidName, "invalid section type %q", s.typ)
+		return wrapErr(ErrInvalidName, "invalid section type %q", s.typ)
 	}
 	buf.WriteString("config ")
 	writeType(buf, s.typ)
 	if !s.anonymous {
 		if !validateName(s.name) {
-			return errs.Wrapf(ErrInvalidName, "invalid section name %q", s.name)
+			return wrapErr(ErrInvalidName, "invalid section name %q", s.name)
 		}
 		buf.WriteString(" '")
 		writeEscaped(buf, s.name)
@@ -115,7 +113,7 @@ func typeNeedsQuoting(typ string) bool {
 
 func formatEntry(buf *bytes.Buffer, e Entry) error {
 	if !validateName(e.Key) {
-		return errs.Wrapf(ErrInvalidName, "invalid option name %q", e.Key)
+		return wrapErr(ErrInvalidName, "invalid option name %q", e.Key)
 	}
 	switch e.Kind {
 	case KindScalar:
@@ -133,7 +131,7 @@ func formatEntry(buf *bytes.Buffer, e Entry) error {
 			buf.WriteString("'\n")
 		}
 	default:
-		return errs.Wrapf(ErrInvalidValue, "unknown entry kind %d for %q", e.Kind, e.Key)
+		return wrapErr(ErrInvalidValue, "unknown entry kind %d for %q", e.Kind, e.Key)
 	}
 
 	return nil

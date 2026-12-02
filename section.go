@@ -1,15 +1,11 @@
 package gouci
 
-import (
-	"slices"
-
-	"github.com/honeybbq/gouci/internal/errs"
-)
+import "slices"
 
 // SetType changes the section's type after validating it as a UCI section type.
 func (s *Section) SetType(typ string) error {
 	if !validateType(typ) {
-		return errs.Wrapf(ErrInvalidName, "invalid section type %q", typ)
+		return wrapErr(ErrInvalidName, "invalid section type %q", typ)
 	}
 	s.typ = typ
 
@@ -21,10 +17,10 @@ func (s *Section) SetType(typ string) error {
 // semantics, setting value to "" removes the key if present.
 func (s *Section) Set(key, value string) error {
 	if !validateName(key) {
-		return errs.Wrapf(ErrInvalidName, "invalid option name %q", key)
+		return wrapErr(ErrInvalidName, "invalid option name %q", key)
 	}
 	if !validateText(value) {
-		return errs.Wrapf(ErrInvalidValue, "invalid value for option %q", key)
+		return wrapErr(ErrInvalidValue, "invalid value for option %q", key)
 	}
 	if value == "" {
 		s.Delete(key)
@@ -41,11 +37,11 @@ func (s *Section) Set(key, value string) error {
 // deletes the key because UCI has no representation for a zero-element list.
 func (s *Section) SetList(key string, values []string) error {
 	if !validateName(key) {
-		return errs.Wrapf(ErrInvalidName, "invalid option name %q", key)
+		return wrapErr(ErrInvalidName, "invalid option name %q", key)
 	}
 	for _, v := range values {
 		if !validateText(v) {
-			return errs.Wrapf(ErrInvalidValue, "invalid list value for %q", key)
+			return wrapErr(ErrInvalidValue, "invalid list value for %q", key)
 		}
 	}
 	if len(values) == 0 {
@@ -72,10 +68,10 @@ func (s *Section) SetList(key string, values []string) error {
 // the prior scalar as the first list element), matching libuci uci_add_list.
 func (s *Section) AddList(key, value string) error {
 	if !validateName(key) {
-		return errs.Wrapf(ErrInvalidName, "invalid option name %q", key)
+		return wrapErr(ErrInvalidName, "invalid option name %q", key)
 	}
 	if !validateText(value) {
-		return errs.Wrapf(ErrInvalidValue, "invalid list value for %q", key)
+		return wrapErr(ErrInvalidValue, "invalid list value for %q", key)
 	}
 	s.addListUnchecked(key, value)
 
@@ -116,17 +112,17 @@ func (s *Section) DelList(key, value string) bool {
 // declaration order.
 func (s *Section) RenameOption(oldKey, newKey string) error {
 	if !validateName(newKey) {
-		return errs.Wrapf(ErrInvalidName, "invalid option name %q", newKey)
+		return wrapErr(ErrInvalidName, "invalid option name %q", newKey)
 	}
 	idx := s.entryIndex(oldKey)
 	if idx < 0 {
-		return errs.Wrapf(ErrNotFound, "option %q", oldKey)
+		return wrapErr(ErrNotFound, "option %q", oldKey)
 	}
 	if oldKey == newKey {
 		return nil
 	}
 	if s.entryIndex(newKey) >= 0 {
-		return errs.Wrapf(ErrDuplicate, "option %q already exists", newKey)
+		return wrapErr(ErrDuplicate, "option %q already exists", newKey)
 	}
 	s.entries[idx].Key = newKey
 

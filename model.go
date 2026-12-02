@@ -3,8 +3,6 @@ package gouci
 import (
 	"slices"
 	"sync/atomic"
-
-	"github.com/honeybbq/gouci/internal/errs"
 )
 
 const (
@@ -52,7 +50,7 @@ type Section struct {
 // NewPackage constructs an empty Package with the given UCI package name.
 func NewPackage(name string) (*Package, error) {
 	if !validatePackageName(name) {
-		return nil, errs.Wrapf(ErrInvalidName, "invalid package name %q", name)
+		return nil, wrapErr(ErrInvalidName, "invalid package name %q", name)
 	}
 
 	return &Package{name: name}, nil
@@ -92,7 +90,7 @@ func (p *Package) Name() string {
 // SetName updates the package name after validating it as a UCI package identifier.
 func (p *Package) SetName(name string) error {
 	if !validatePackageName(name) {
-		return errs.Wrapf(ErrInvalidName, "invalid package name %q", name)
+		return wrapErr(ErrInvalidName, "invalid package name %q", name)
 	}
 	p.name = name
 

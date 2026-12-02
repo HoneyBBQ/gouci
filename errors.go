@@ -1,27 +1,26 @@
 package gouci
 
 import (
+	"errors"
 	"fmt"
-
-	"github.com/honeybbq/gouci/internal/errs"
 )
 
 var (
 	// ErrNotFound identifies a missing package, section, or option.
-	ErrNotFound = errs.ErrNotFound
+	ErrNotFound = errors.New("uci: not found")
 	// ErrInvalidSyntax identifies a UCI config or delta syntax error.
-	ErrInvalidSyntax = errs.ErrInvalidSyntax
+	ErrInvalidSyntax = errors.New("uci: invalid syntax")
 	// ErrInvalidName identifies an invalid package name, section name, section type, or option key.
-	ErrInvalidName = errs.ErrInvalidName
+	ErrInvalidName = errors.New("uci: invalid identifier")
 	// ErrInvalidValue identifies a value containing characters rejected by libuci
 	// (control bytes below 0x20 other than tab, LF, and CR).
-	ErrInvalidValue = errs.ErrInvalidValue
+	ErrInvalidValue = errors.New("uci: invalid value")
 	// ErrDuplicate identifies an attempt to create or rename a section or option to an already existing name.
-	ErrDuplicate = errs.ErrDuplicate
+	ErrDuplicate = errors.New("uci: duplicate entry")
 	// ErrDirtyDelta identifies uncommitted changes in the delta directory under DeltaReject policy.
-	ErrDirtyDelta = errs.ErrDirtyDelta
+	ErrDirtyDelta = errors.New("uci: uncommitted delta exists")
 	// ErrReadOnly identifies a write attempt against a read-only Store.
-	ErrReadOnly = errs.ErrReadOnly
+	ErrReadOnly = errors.New("uci: store is read-only")
 )
 
 // ParseError describes a syntax error encountered while parsing a UCI file or stream.
@@ -48,4 +47,12 @@ func (e *ParseError) Error() string {
 // Unwrap returns ErrInvalidSyntax so callers can match syntax failures with errors.Is.
 func (e *ParseError) Unwrap() error {
 	return ErrInvalidSyntax
+}
+
+func wrapErr(err error, format string, a ...any) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("%s: %w", fmt.Sprintf(format, a...), err)
 }

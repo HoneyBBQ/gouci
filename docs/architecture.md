@@ -17,7 +17,6 @@ gouci/
 │   ├── openwrt-lab.sh        # starts and stops ephemeral OpenWrt /sbin/uci containers
 │   └── release-notes.sh      # extracts tag release notes from CHANGELOG.md
 └── internal/
-    ├── errs/                 # shared sentinel errors and %w wrapping helpers
     └── tools/
         └── apidump/          # generates and verifies api/gouci.txt + GoDoc coverage
 ```

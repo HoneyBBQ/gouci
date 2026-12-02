@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-
-	"github.com/honeybbq/gouci/internal/errs"
 )
 
 // CommitResult reports the outcome of a Store.Update transaction.
@@ -107,7 +105,7 @@ func (s *Store) Packages() ([]string, error) {
 // shared flock, applying or rejecting DeltaDir/<pkg> according to DeltaPolicy.
 func (s *Store) Load(pkg string) (*Package, error) {
 	if !validatePackageName(pkg) {
-		return nil, errs.Wrapf(ErrInvalidName, "invalid package name %q", pkg)
+		return nil, wrapErr(ErrInvalidName, "invalid package name %q", pkg)
 	}
 	rw := s.packageLock(pkg)
 	rw.RLock()
@@ -118,7 +116,7 @@ func (s *Store) Load(pkg string) (*Package, error) {
 		return nil, err
 	}
 	if s.deltaPolicy == DeltaReject && delta.hasText {
-		return nil, errs.Wrapf(ErrDirtyDelta, "package %q has uncommitted delta", pkg)
+		return nil, wrapErr(ErrDirtyDelta, "package %q has uncommitted delta", pkg)
 	}
 	p, err := parsePackage(raw, targetPath, pkg, true)
 	if err != nil {
@@ -138,10 +136,10 @@ func (s *Store) Load(pkg string) (*Package, error) {
 // only when net changes exist (protecting SPI-NAND flash on no-ops).
 func (s *Store) Update(ctx context.Context, pkg string, fn func(*Package) error) (CommitResult, error) {
 	if !validatePackageName(pkg) {
-		return CommitResult{}, errs.Wrapf(ErrInvalidName, "invalid package name %q", pkg)
+		return CommitResult{}, wrapErr(ErrInvalidName, "invalid package name %q", pkg)
 	}
 	if s.readOnly {
-		return CommitResult{}, errs.Wrapf(ErrReadOnly, "cannot update package %q", pkg)
+		return CommitResult{}, wrapErr(ErrReadOnly, "cannot update package %q", pkg)
 	}
 	err := ctx.Err()
 	if err != nil {
@@ -159,7 +157,7 @@ func (s *Store) Update(ctx context.Context, pkg string, fn func(*Package) error)
 // shared flock, suitable for snapshotting before confirmed-apply changes.
 func (s *Store) ExportRaw(pkg string) ([]byte, error) {
 	if !validatePackageName(pkg) {
-		return nil, errs.Wrapf(ErrInvalidName, "invalid package name %q", pkg)
+		return nil, wrapErr(ErrInvalidName, "invalid package name %q", pkg)
 	}
 	rw := s.packageLock(pkg)
 	rw.RLock()
@@ -170,14 +168,14 @@ func (s *Store) ExportRaw(pkg string) ([]byte, error) {
 		return nil, err
 	}
 	if !info.exists {
-		return nil, errs.Wrapf(ErrNotFound, "package %q", pkg)
+		return nil, wrapErr(ErrNotFound, "package %q", pkg)
 	}
 	f, _, found, err := openLockedExisting(context.Background(), info.path, false)
 	if err != nil {
 		return nil, err
 	}
 	if !found {
-		return nil, errs.Wrapf(ErrNotFound, "package %q", pkg)
+		return nil, wrapErr(ErrNotFound, "package %q", pkg)
 	}
 	defer unlockAndClose(f)
 
@@ -190,10 +188,10 @@ func (s *Store) ExportRaw(pkg string) ([]byte, error) {
 // is truncated so old changes do not resurface after restore.
 func (s *Store) RestoreRaw(ctx context.Context, pkg string, raw []byte) error {
 	if !validatePackageName(pkg) {
-		return errs.Wrapf(ErrInvalidName, "invalid package name %q", pkg)
+		return wrapErr(ErrInvalidName, "invalid package name %q", pkg)
 	}
 	if s.readOnly {
-		return errs.Wrapf(ErrReadOnly, "cannot restore package %q", pkg)
+		return wrapErr(ErrReadOnly, "cannot restore package %q", pkg)
 	}
 	err := ctx.Err()
 	if err != nil {
@@ -229,14 +227,14 @@ func (s *Store) readLockedPair(ctx context.Context, pkg string) ([]byte, lockedD
 		return nil, lockedDelta{}, "", err
 	}
 	if !info.exists {
-		return nil, lockedDelta{}, "", errs.Wrapf(ErrNotFound, "package %q", pkg)
+		return nil, lockedDelta{}, "", wrapErr(ErrNotFound, "package %q", pkg)
 	}
 	confFile, _, found, err := openLockedExisting(ctx, info.path, false)
 	if err != nil {
 		return nil, lockedDelta{}, "", err
 	}
 	if !found {
-		return nil, lockedDelta{}, "", errs.Wrapf(ErrNotFound, "package %q", pkg)
+		return nil, lockedDelta{}, "", wrapErr(ErrNotFound, "package %q", pkg)
 	}
 	defer unlockAndClose(confFile)
 
@@ -267,7 +265,7 @@ func (s *Store) updateLocked(ctx context.Context, pkg string, fn func(*Package) 
 	defer delta.close()
 
 	if s.deltaPolicy == DeltaReject && delta.hasText {
-		return CommitResult{}, errs.Wrapf(ErrDirtyDelta, "package %q has uncommitted delta", pkg)
+		return CommitResult{}, wrapErr(ErrDirtyDelta, "package %q has uncommitted delta", pkg)
 	}
 
 	basePkg, err := parseBaseline(existingRaw, info, pkg)
@@ -351,7 +349,7 @@ func (s *Store) restoreLocked(ctx context.Context, pkg string, raw []byte) error
 	defer delta.close()
 
 	if s.deltaPolicy == DeltaReject && delta.hasText {
-		return errs.Wrapf(ErrDirtyDelta, "package %q has uncommitted delta", pkg)
+		return wrapErr(ErrDirtyDelta, "package %q has uncommitted delta", pkg)
 	}
 	if info.exists && bytes.Equal(existingRaw, raw) {
 		return flushDeltaIfNeeded(s.deltaPolicy, delta)
@@ -468,7 +466,7 @@ func resolveExisting(candidate string) (targetInfo, bool, error) {
 		return targetInfo{}, false, err
 	}
 	if !st.Mode().IsRegular() {
-		return targetInfo{}, false, errs.Wrapf(ErrNotFound, "%s is not a regular file", candidate)
+		return targetInfo{}, false, wrapErr(ErrNotFound, "%s is not a regular file", candidate)
 	}
 	resolved, err := filepath.EvalSymlinks(candidate)
 	if err != nil {

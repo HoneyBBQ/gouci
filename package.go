@@ -5,8 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/honeybbq/gouci/internal/errs"
 )
 
 // Clone returns an independent deep copy of p, preserving internal section
@@ -79,16 +77,16 @@ func (p *Package) Section(ref string) (*Section, bool) {
 // an anonymous section; pass a valid UCI name to create a named section.
 func (p *Package) AddSection(typ, name string) (*Section, error) {
 	if !validateType(typ) {
-		return nil, errs.Wrapf(ErrInvalidName, "invalid section type %q", typ)
+		return nil, wrapErr(ErrInvalidName, "invalid section type %q", typ)
 	}
 	if name == "" {
 		return p.appendAnonSection(typ), nil
 	}
 	if !validateName(name) {
-		return nil, errs.Wrapf(ErrInvalidName, "invalid section name %q", name)
+		return nil, wrapErr(ErrInvalidName, "invalid section name %q", name)
 	}
 	if p.findNamedSection(name) != nil {
-		return nil, errs.Wrapf(ErrDuplicate, "section %q already exists", name)
+		return nil, wrapErr(ErrDuplicate, "section %q already exists", name)
 	}
 
 	return p.appendNamedSection(typ, name), nil
@@ -109,15 +107,15 @@ func (p *Package) DeleteSection(ref string) bool {
 // anonymous flag, matching libuci uci_rename.
 func (p *Package) RenameSection(ref, newName string) error {
 	if !validateName(newName) {
-		return errs.Wrapf(ErrInvalidName, "invalid section name %q", newName)
+		return wrapErr(ErrInvalidName, "invalid section name %q", newName)
 	}
 	idx := p.sectionIndex(ref)
 	if idx < 0 {
-		return errs.Wrapf(ErrNotFound, "section %q", ref)
+		return wrapErr(ErrNotFound, "section %q", ref)
 	}
 	target := p.sections[idx]
 	if existing := p.findNamedSection(newName); existing != nil && existing != target {
-		return errs.Wrapf(ErrDuplicate, "section %q already exists", newName)
+		return wrapErr(ErrDuplicate, "section %q already exists", newName)
 	}
 	target.name = newName
 	target.id = newName
@@ -132,7 +130,7 @@ func (p *Package) RenameSection(ref, newName string) error {
 func (p *Package) ReorderSection(ref string, pos int) error {
 	idx := p.sectionIndex(ref)
 	if idx < 0 {
-		return errs.Wrapf(ErrNotFound, "section %q", ref)
+		return wrapErr(ErrNotFound, "section %q", ref)
 	}
 	sec := p.sections[idx]
 	p.sections = slices.Delete(p.sections, idx, idx+1)
