@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -69,7 +70,7 @@ func TestStoreUpdateNoOpPreservesMtimeAndInode(t *testing.T) {
 	beforeStat, err := os.Stat(target)
 	mustNilErr(t, err)
 
-	res, err := store.Update(context.Background(), "network", func(pkg *Package) error {
+	res, err := store.Update(t.Context(), "network", func(pkg *Package) error {
 		lan, _ := pkg.Section("lan")
 
 		return lan.Set("proto", "static")
@@ -86,7 +87,7 @@ func TestStoreUpdatePreservesModeAndCleansTempFiles(t *testing.T) {
 	target := filepath.Join(confDir, "network")
 	writeFile(t, target, "config interface 'lan'\n\toption proto 'static'\n", 0o640)
 
-	res, err := store.Update(context.Background(), "network", func(pkg *Package) error {
+	res, err := store.Update(t.Context(), "network", func(pkg *Package) error {
 		lan, _ := pkg.Section("lan")
 
 		return lan.Set("proto", "dhcp")
@@ -111,7 +112,7 @@ func TestStoreNewPackageNoOrphanOnErrorOrNoOp(t *testing.T) {
 	store, confDir, _, _ := newTestStore(t, WithFileMode(0o600))
 	target := filepath.Join(confDir, "fresh")
 
-	_, err := store.Update(context.Background(), "fresh", func(pkg *Package) error {
+	_, err := store.Update(t.Context(), "fresh", func(pkg *Package) error {
 		_, _ = pkg.AddSection("system", "main")
 
 		return errTestAbort
@@ -119,14 +120,14 @@ func TestStoreNewPackageNoOrphanOnErrorOrNoOp(t *testing.T) {
 	assertErrIs(t, err, errTestAbort)
 	assertNotExists(t, target)
 
-	res, err := store.Update(context.Background(), "fresh", func(*Package) error { return nil })
+	res, err := store.Update(t.Context(), "fresh", func(*Package) error { return nil })
 	mustNilErr(t, err)
 	if res.Changed {
 		t.Fatalf("expected Changed=false, got %+v", res)
 	}
 	assertNotExists(t, target)
 
-	res, err = store.Update(context.Background(), "fresh", func(pkg *Package) error {
+	res, err = store.Update(t.Context(), "fresh", func(pkg *Package) error {
 		s, addErr := pkg.AddSection("system", "main")
 		if addErr != nil {
 			return addErr
@@ -155,7 +156,7 @@ func TestStoreConf2DirAndSymlink(t *testing.T) {
 	sys, _ := pkg.Section("@system[0]")
 	assertScalar(t, sys, "hostname", "runtime")
 
-	_, err = store.Update(context.Background(), "system", func(p *Package) error {
+	_, err = store.Update(t.Context(), "system", func(p *Package) error {
 		s, _ := p.Section("@system[0]")
 
 		return s.Set("hostname", "runtime2")
@@ -176,7 +177,7 @@ func TestStoreConf2DirAndSymlink(t *testing.T) {
 	linkPath := filepath.Join(confDir, "dhcp")
 	mustNilErr(t, os.Symlink(realPath, linkPath))
 
-	_, err = store.Update(context.Background(), "dhcp", func(p *Package) error {
+	_, err = store.Update(t.Context(), "dhcp", func(p *Package) error {
 		s, _ := p.Section("@dnsmasq[0]")
 
 		return s.Set("domain", "home.arpa")
@@ -211,7 +212,7 @@ func TestStoreDeltaRejectAndMerge(t *testing.T) {
 	writeFile(t, filepath.Join(deltaDir, "network"), "network.lan.ipaddr='10.10.0.1'\n", 0o600)
 	_, err = storeReject.Load("network")
 	assertErrIs(t, err, ErrDirtyDelta)
-	_, err = storeReject.Update(context.Background(), "network", func(*Package) error { return nil })
+	_, err = storeReject.Update(t.Context(), "network", func(*Package) error { return nil })
 	assertErrIs(t, err, ErrDirtyDelta)
 
 	loaded, err := storeMerge.Load("network")
@@ -219,7 +220,7 @@ func TestStoreDeltaRejectAndMerge(t *testing.T) {
 	lan, _ := loaded.Section("lan")
 	assertScalar(t, lan, "ipaddr", "10.10.0.1")
 
-	res, err := storeMerge.Update(context.Background(), "network", func(p *Package) error {
+	res, err := storeMerge.Update(t.Context(), "network", func(p *Package) error {
 		s, _ := p.Section("lan")
 
 		return s.Set("netmask", "255.255.255.0")
@@ -241,7 +242,7 @@ func TestStoreDeltaNetNoOpSkipsConfigWrite(t *testing.T) {
 	beforeStat, err := os.Stat(confPath)
 	mustNilErr(t, err)
 
-	res, err := storeMerge.Update(context.Background(), "network", func(*Package) error { return nil })
+	res, err := storeMerge.Update(t.Context(), "network", func(*Package) error { return nil })
 	mustNilErr(t, err)
 	if res.Changed {
 		t.Fatalf("expected Changed=false, got %+v", res)
@@ -265,7 +266,7 @@ func TestStoreExportRestoreAndReadOnly(t *testing.T) {
 		t.Fatalf("ExportRaw mismatch: %q", snap)
 	}
 
-	_, err = store.Update(context.Background(), "network", func(p *Package) error {
+	_, err = store.Update(t.Context(), "network", func(p *Package) error {
 		s, _ := p.Section("lan")
 
 		return s.Set("ipaddr", "10.99.0.1")
@@ -273,14 +274,14 @@ func TestStoreExportRestoreAndReadOnly(t *testing.T) {
 	mustNilErr(t, err)
 
 	writeFile(t, filepath.Join(deltaDir, "network"), "network.lan.ipaddr='10.88.0.1'\n", 0o600)
-	mustNilErr(t, store.RestoreRaw(context.Background(), "network", snap))
+	mustNilErr(t, store.RestoreRaw(t.Context(), "network", snap))
 	got, _ := os.ReadFile(filepath.Join(confDir, "network"))
 	if string(got) != orig {
 		t.Fatalf("restored content mismatch: %q", got)
 	}
 	assertDeltaTruncated(t, filepath.Join(deltaDir, "network"))
 
-	err = store.RestoreRaw(context.Background(), "network", []byte("invalid syntax\n"))
+	err = store.RestoreRaw(t.Context(), "network", []byte("invalid syntax\n"))
 	assertErrIs(t, err, ErrInvalidSyntax)
 	assertReadOnlyAndMissingErrors(t, confDir, snap)
 }
@@ -288,9 +289,9 @@ func TestStoreExportRestoreAndReadOnly(t *testing.T) {
 func assertReadOnlyAndMissingErrors(t *testing.T, confDir string, snap []byte) {
 	t.Helper()
 	roStore := NewStore(WithConfDir(confDir), WithReadOnly(true))
-	_, err := roStore.Update(context.Background(), "network", func(*Package) error { return nil })
+	_, err := roStore.Update(t.Context(), "network", func(*Package) error { return nil })
 	assertErrIs(t, err, ErrReadOnly)
-	assertErrIs(t, roStore.RestoreRaw(context.Background(), "network", snap), ErrReadOnly)
+	assertErrIs(t, roStore.RestoreRaw(t.Context(), "network", snap), ErrReadOnly)
 	_, err = roStore.Load("missing")
 	assertErrIs(t, err, ErrNotFound)
 	_, err = roStore.ExportRaw("missing")
@@ -307,21 +308,19 @@ func TestStoreConcurrentUpdatesZeroLostUpdates(t *testing.T) {
 	var wg sync.WaitGroup
 	errCh := make(chan error, workers)
 	for i := range workers {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
-			_, err := store.Update(context.Background(), "batch", func(p *Package) error {
+		wg.Go(func() {
+			_, err := store.Update(t.Context(), "batch", func(p *Package) error {
 				bag, ok := p.Section("items")
 				if !ok {
 					return ErrNotFound
 				}
 
-				return bag.AddList("entry", fmt.Sprintf("item-%02d", id))
+				return bag.AddList("entry", fmt.Sprintf("item-%02d", i))
 			})
 			if err != nil {
 				errCh <- err
 			}
-		}(i)
+		})
 	}
 	wg.Wait()
 	close(errCh)
@@ -355,14 +354,17 @@ func TestStoreFlockContextCancellation(t *testing.T) {
 	}
 	defer unlockAndClose(holder)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
-	defer cancel()
-	_, err = store.Update(ctx, "locked", func(p *Package) error {
-		s, _ := p.Section("a")
+	// Fake clock advances 5s instantaneously across full backoff ramp (1ms..25ms).
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		_, updErr := store.Update(ctx, "locked", func(p *Package) error {
+			s, _ := p.Section("a")
 
-		return s.Set("v", "2")
+			return s.Set("v", "2")
+		})
+		assertErrIs(t, updErr, context.DeadlineExceeded)
 	})
-	assertErrIs(t, err, context.DeadlineExceeded)
 }
 
 func TestStoreInodeReplacementRetry(t *testing.T) {
@@ -373,32 +375,34 @@ func TestStoreInodeReplacementRetry(t *testing.T) {
 	target := filepath.Join(confDir, "race")
 	writeFile(t, target, "config item 'a'\n\toption v 'old'\n", 0o600)
 
-	// External writer locks the old inode before atomically replacing target.
 	holder, err := os.OpenFile(target, os.O_RDWR, 0)
 	mustNilErr(t, err)
 	mustNilErr(t, flockFile(context.Background(), holder, true))
 
-	done := make(chan error, 1)
-	go func() {
-		_, updErr := store.Update(context.Background(), "race", func(p *Package) error {
-			s, ok := p.Section("a")
-			if !ok {
-				return ErrNotFound
-			}
+	synctest.Test(t, func(t *testing.T) {
+		done := make(chan error, 1)
+		go func() {
+			_, updErr := store.Update(t.Context(), "race", func(p *Package) error {
+				s, ok := p.Section("a")
+				if !ok {
+					return ErrNotFound
+				}
 
-			return s.Set("from_go", "yes")
-		})
-		done <- updErr
-	}()
+				return s.Set("from_go", "yes")
+			})
+			done <- updErr
+		}()
 
-	// Give the goroutine time to block on the old inode's flock, then atomically replace target.
-	time.Sleep(20 * time.Millisecond)
-	replacement := filepath.Join(confDir, ".race.external")
-	writeFile(t, replacement, "config item 'a'\n\toption v 'from_external'\n", 0o600)
-	mustNilErr(t, os.Rename(replacement, target))
-	unlockAndClose(holder)
+		// Deterministically wait until the Update goroutine parks on flockWithContext's backoff timer.
+		synctest.Wait()
+		replacement := filepath.Join(confDir, ".race.external")
+		writeFile(t, replacement, "config item 'a'\n\toption v 'from_external'\n", 0o600)
+		mustNilErr(t, os.Rename(replacement, target))
+		unlockAndClose(holder)
 
-	mustNilErr(t, <-done)
+		mustNilErr(t, <-done)
+	})
+
 	pkg, err := store.Load("race")
 	mustNilErr(t, err)
 	sec, _ := pkg.Section("a")
@@ -412,10 +416,8 @@ func TestStoreConcurrentNewPackageCreation(t *testing.T) {
 	var wg sync.WaitGroup
 	errCh := make(chan error, workers)
 	for i := range workers {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
-			_, err := store.Update(context.Background(), "brandnew", func(p *Package) error {
+		wg.Go(func() {
+			_, err := store.Update(t.Context(), "brandnew", func(p *Package) error {
 				bag, ok := p.Section("items")
 				if !ok {
 					var addErr error
@@ -425,12 +427,12 @@ func TestStoreConcurrentNewPackageCreation(t *testing.T) {
 					}
 				}
 
-				return bag.AddList("entry", fmt.Sprintf("w-%02d", id))
+				return bag.AddList("entry", fmt.Sprintf("w-%02d", i))
 			})
 			if err != nil {
 				errCh <- err
 			}
-		}(i)
+		})
 	}
 	wg.Wait()
 	close(errCh)
@@ -472,7 +474,7 @@ func TestStoreWithLoggerAndCorruptFiles(t *testing.T) {
 	if !ok || !strings.HasSuffix(parseErr.File, wantSuffix) || !strings.Contains(parseErr.Error(), wantSuffix) {
 		t.Fatalf("expected ParseError with File suffix %q, got %v", wantSuffix, err)
 	}
-	_, err = store.Update(context.Background(), "broken", func(*Package) error { return nil })
+	_, err = store.Update(t.Context(), "broken", func(*Package) error { return nil })
 	assertErrIs(t, err, ErrInvalidSyntax)
 
 	// Non-regular target (directory) is treated as ErrNotFound.
@@ -488,7 +490,7 @@ func TestStoreRestoreRawNewNoOpAndCancel(t *testing.T) {
 	raw := []byte("config item 'a'\n\toption k 'v'\n")
 
 	// RestoreRaw creates a new package file with configured mode.
-	mustNilErr(t, store.RestoreRaw(context.Background(), "created", raw))
+	mustNilErr(t, store.RestoreRaw(t.Context(), "created", raw))
 	target := filepath.Join(confDir, "created")
 	oldTime := time.Now().Add(-5 * time.Minute)
 	mustNilErr(t, os.Chtimes(target, oldTime, oldTime))
@@ -497,29 +499,29 @@ func TestStoreRestoreRawNewNoOpAndCancel(t *testing.T) {
 
 	// Restoring identical bytes skips rewriting config file while still truncating delta.
 	writeFile(t, filepath.Join(deltaDir, "created"), "created.a.k='dirty'\n", 0o600)
-	mustNilErr(t, store.RestoreRaw(context.Background(), "created", raw))
+	mustNilErr(t, store.RestoreRaw(t.Context(), "created", raw))
 	assertSameMtimeAndInode(t, target, beforeStat)
 	assertDeltaTruncated(t, filepath.Join(deltaDir, "created"))
 
 	// DeltaReject blocks RestoreRaw when dirty delta exists.
 	writeFile(t, filepath.Join(deltaDir, "created"), "created.a.k='dirty'\n", 0o600)
 	rejectStore := NewStore(WithConfDir(confDir), WithConf2Dir(""), WithDeltaDir(deltaDir), WithDeltaPolicy(DeltaReject))
-	assertErrIs(t, rejectStore.RestoreRaw(context.Background(), "created", raw), ErrDirtyDelta)
+	assertErrIs(t, rejectStore.RestoreRaw(t.Context(), "created", raw), ErrDirtyDelta)
 
 	// Invalid names and pre-/in-callback cancelled contexts.
-	_, err = store.Update(context.Background(), "../bad", func(*Package) error { return nil })
+	_, err = store.Update(t.Context(), "../bad", func(*Package) error { return nil })
 	assertErrIs(t, err, ErrInvalidName)
 	_, err = store.ExportRaw("../bad")
 	assertErrIs(t, err, ErrInvalidName)
-	assertErrIs(t, store.RestoreRaw(context.Background(), "../bad", raw), ErrInvalidName)
+	assertErrIs(t, store.RestoreRaw(t.Context(), "../bad", raw), ErrInvalidName)
 
-	canceledCtx, cancel := context.WithCancel(context.Background())
+	canceledCtx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, err = store.Update(canceledCtx, "created", func(*Package) error { return nil })
 	assertErrIs(t, err, context.Canceled)
 	assertErrIs(t, store.RestoreRaw(canceledCtx, "created", raw), context.Canceled)
 
-	inCbCtx, inCbCancel := context.WithCancel(context.Background())
+	inCbCtx, inCbCancel := context.WithCancel(t.Context())
 	_, err = store.Update(inCbCtx, "created", func(p *Package) error {
 		s, _ := p.Section("a")
 		_ = s.Set("k", "should_not_commit")
@@ -546,7 +548,7 @@ func TestStorePackagesBrokenSymlinksAndMissingDir(t *testing.T) {
 	if err == nil {
 		t.Error("expected error from Packages() on missing ConfDir")
 	}
-	_, err = missingStore.Update(context.Background(), "x", func(*Package) error { return nil })
+	_, err = missingStore.Update(t.Context(), "x", func(*Package) error { return nil })
 	if err == nil {
 		t.Error("expected error from Update() on missing ConfDir")
 	}
@@ -564,22 +566,25 @@ func TestStoreUnlinkedWhileWaiting(t *testing.T) {
 	mustNilErr(t, err)
 	mustNilErr(t, flockFile(context.Background(), holder, true))
 
-	done := make(chan error, 1)
-	go func() {
-		_, updErr := store.Update(context.Background(), "vanish", func(p *Package) error {
-			s, addErr := p.AddSection("item", "reborn")
-			if addErr != nil {
-				return addErr
-			}
+	synctest.Test(t, func(t *testing.T) {
+		done := make(chan error, 1)
+		go func() {
+			_, updErr := store.Update(t.Context(), "vanish", func(p *Package) error {
+				s, addErr := p.AddSection("item", "reborn")
+				if addErr != nil {
+					return addErr
+				}
 
-			return s.Set("v", "2")
-		})
-		done <- updErr
-	}()
-	time.Sleep(20 * time.Millisecond)
-	mustNilErr(t, os.Remove(target))
-	unlockAndClose(holder)
-	mustNilErr(t, <-done)
+				return s.Set("v", "2")
+			})
+			done <- updErr
+		}()
+
+		synctest.Wait()
+		mustNilErr(t, os.Remove(target))
+		unlockAndClose(holder)
+		mustNilErr(t, <-done)
+	})
 
 	pkg, err := store.Load("vanish")
 	mustNilErr(t, err)
@@ -602,7 +607,7 @@ func TestStoreReadOnlyDirAtomicWriteFails(t *testing.T) {
 	//nolint:gosec // G302: restore owner rwx (0700) so t.TempDir() cleanup succeeds
 	t.Cleanup(func() { _ = os.Chmod(confDir, 0o700) })
 
-	_, err := store.Update(context.Background(), "ro", func(p *Package) error {
+	_, err := store.Update(t.Context(), "ro", func(p *Package) error {
 		s, _ := p.Section("a")
 
 		return s.Set("v", "2")
@@ -610,7 +615,7 @@ func TestStoreReadOnlyDirAtomicWriteFails(t *testing.T) {
 	if err == nil {
 		t.Error("expected Update in read-only directory to fail")
 	}
-	err = store.RestoreRaw(context.Background(), "ro", []byte("config item 'a'\n\toption v '3'\n"))
+	err = store.RestoreRaw(t.Context(), "ro", []byte("config item 'a'\n\toption v '3'\n"))
 	if err == nil {
 		t.Error("expected RestoreRaw in read-only directory to fail")
 	}

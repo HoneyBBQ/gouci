@@ -4,13 +4,13 @@ package gouci_test
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -76,6 +76,8 @@ func newUCILab(t *testing.T) *uciLab {
 		}
 	}
 	lab.hasConf2Dir = lab.probeConf2Dir()
+	t.Attr("openwrt_release", os.Getenv("UCI_TEST_RELEASE"))
+	t.Attr("conf2dir_supported", strconv.FormatBool(lab.hasConf2Dir))
 	lab.store = gouci.NewStore(
 		gouci.WithConfDir(lab.confHost),
 		gouci.WithConf2Dir(lab.conf2Host),
@@ -88,7 +90,7 @@ func newUCILab(t *testing.T) *uciLab {
 func (l *uciLab) probeConf2Dir() bool {
 	l.t.Helper()
 	//nolint:gosec // G204: integration test inspects /sbin/uci help inside the ephemeral OpenWrt container
-	cmd := exec.CommandContext(context.Background(), "docker", "exec", l.container, "/sbin/uci", "-h")
+	cmd := exec.CommandContext(l.t.Context(), "docker", "exec", l.container, "/sbin/uci", "-h")
 	out, _ := cmd.CombinedOutput()
 
 	return strings.Contains(string(out), "-C <path>")
@@ -106,7 +108,7 @@ func (l *uciLab) runUCI(stdin string, args ...string) string {
 	fullArgs = append(fullArgs, "-t", l.deltaCont)
 	fullArgs = append(fullArgs, args...)
 	//nolint:gosec // G204: integration test runs /sbin/uci inside the ephemeral OpenWrt container
-	cmd := exec.CommandContext(context.Background(), "docker", fullArgs...)
+	cmd := exec.CommandContext(l.t.Context(), "docker", fullArgs...)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
@@ -149,7 +151,7 @@ func TestIntegrationGoToCParity(t *testing.T) {
 func seedGoldenPackage(t *testing.T, store *gouci.Store) {
 	t.Helper()
 	const utf8SSID = "\u8def\u7531\u5668WiFi"
-	_, err := store.Update(context.Background(), "golden", func(pkg *gouci.Package) error {
+	_, err := store.Update(t.Context(), "golden", func(pkg *gouci.Package) error {
 		lan, addErr := pkg.AddSection("interface", "lan")
 		if addErr != nil {
 			return addErr
@@ -297,7 +299,7 @@ func assertMergedMatchesUCI(t *testing.T, lab *uciLab) {
 
 func commitMergedAndVerifyClean(t *testing.T, lab *uciLab) {
 	t.Helper()
-	res, err := lab.store.Update(context.Background(), "nettest", func(p *gouci.Package) error {
+	res, err := lab.store.Update(t.Context(), "nettest", func(p *gouci.Package) error {
 		s, ok := p.Section("lan")
 		if !ok {
 			return gouci.ErrNotFound
@@ -352,7 +354,7 @@ func TestIntegrationConf2DirParity(t *testing.T) {
 		t.Fatalf("gouci Load with Conf2Dir = %q, want overlay", got)
 	}
 
-	_, err = lab.store.Update(context.Background(), "sys", func(p *gouci.Package) error {
+	_, err = lab.store.Update(t.Context(), "sys", func(p *gouci.Package) error {
 		s, _ := p.Section("@system[0]")
 
 		return s.Set("hostname", "overlay2")

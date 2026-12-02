@@ -5,17 +5,28 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
-
-type errReader struct{}
-
-func (errReader) Read([]byte) (int, error) {
-	return 0, io.ErrUnexpectedEOF
-}
 
 func TestParseLexicalMatrix(t *testing.T) {
 	input := lexicalMatrixInput()
-	pkg, err := Parse(strings.NewReader(input))
+	for _, tc := range []struct {
+		r    io.Reader
+		name string
+	}{
+		{name: "standard", r: strings.NewReader(input)},
+		{name: "one_byte_reads", r: iotest.OneByteReader(strings.NewReader(input))},
+		{name: "data_with_eof", r: iotest.DataErrReader(strings.NewReader(input))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assertLexicalMatrix(t, tc.r)
+		})
+	}
+}
+
+func assertLexicalMatrix(t *testing.T, r io.Reader) {
+	t.Helper()
+	pkg, err := Parse(r)
 	if err != nil {
 		t.Fatalf("Parse() error = %v", err)
 	}
@@ -217,9 +228,9 @@ func TestParseErrors(t *testing.T) {
 		})
 	}
 
-	_, err := Parse(errReader{})
+	_, err := Parse(iotest.ErrReader(io.ErrUnexpectedEOF))
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
-		t.Errorf("Parse(errReader) = %v, want ErrUnexpectedEOF", err)
+		t.Errorf("Parse(iotest.ErrReader) = %v, want ErrUnexpectedEOF", err)
 	}
 }
 

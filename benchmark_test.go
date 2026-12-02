@@ -1,7 +1,6 @@
 package gouci
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -41,7 +40,8 @@ config rule
 
 func BenchmarkParseBytes(b *testing.B) {
 	b.ReportAllocs()
-	for range b.N {
+	b.SetBytes(int64(len(benchSample)))
+	for b.Loop() {
 		_, err := ParseBytes(benchSample)
 		if err != nil {
 			b.Fatal(err)
@@ -55,8 +55,8 @@ func BenchmarkFormat(b *testing.B) {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
+	b.SetBytes(int64(len(benchSample)))
+	for b.Loop() {
 		_, err = pkg.Format()
 		if err != nil {
 			b.Fatal(err)
@@ -74,8 +74,7 @@ func BenchmarkDiff(b *testing.B) {
 	_ = rule.Set("target", "DROP")
 
 	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
+	for b.Loop() {
 		_ = Diff(before, after)
 	}
 }
@@ -89,9 +88,8 @@ func BenchmarkStoreUpdateNoOp(b *testing.B) {
 	store := NewStore(WithConfDir(dir), WithConf2Dir(""), WithDeltaDir(""))
 
 	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		res, updateErr := store.Update(context.Background(), "firewall", func(*Package) error { return nil })
+	for b.Loop() {
+		res, updateErr := store.Update(b.Context(), "firewall", func(*Package) error { return nil })
 		if updateErr != nil || res.Changed {
 			b.Fatalf("res=%+v err=%v", res, updateErr)
 		}
