@@ -147,18 +147,55 @@ func TestValidationErrors(t *testing.T) {
 	assertErrIs(t, err, ErrInvalidName)
 
 	pkg := mustNewPackage(t, "test")
+	if pkg.Sections() != nil || (*Package)(nil).Clone() != nil {
+		t.Error("expected nil Sections() on empty package and nil Clone() on nil package")
+	}
+	mustNilErr(t, pkg.SetName("renamed"))
+	emptyExp, err := pkg.Export()
+	mustNilErr(t, err)
+	if string(emptyExp) != "package renamed\n" {
+		t.Fatalf("empty Export() = %q", emptyExp)
+	}
+
 	sec := mustAddSection(t, pkg, "rule", "first")
+	if sec.Entries() != nil || sec.Delete("absent") {
+		t.Error("expected nil Entries() and false Delete on empty section")
+	}
 
 	assertErrIs(t, pkg.SetName("bad.name"), ErrInvalidName)
 	_, err = pkg.AddSection("bad type", "x")
 	assertErrIs(t, err, ErrInvalidName)
+	_, err = pkg.AddSection("", "x")
+	assertErrIs(t, err, ErrInvalidName)
 	_, err = pkg.AddSection("rule", "bad-name")
 	assertErrIs(t, err, ErrInvalidName)
+	assertErrIs(t, pkg.RenameSection("first", "bad-name"), ErrInvalidName)
+	assertErrIs(t, pkg.RenameSection("missing", "ok"), ErrNotFound)
+	assertErrIs(t, pkg.ReorderSection("missing", 0), ErrNotFound)
 
+	assertSectionValidationErrors(t, sec)
+}
+
+func assertSectionValidationErrors(t *testing.T, sec *Section) {
+	t.Helper()
+	assertErrIs(t, sec.SetType(""), ErrInvalidName)
 	assertErrIs(t, sec.Set("bad-opt", "v"), ErrInvalidName)
+	assertErrIs(t, sec.Set("", "v"), ErrInvalidName)
 	assertErrIs(t, sec.Set("ok", "bad\x01ctrl"), ErrInvalidValue)
+	assertErrIs(t, sec.SetList("bad-opt", []string{"a"}), ErrInvalidName)
 	assertErrIs(t, sec.SetList("ok", []string{"ok", "bad\x00nul"}), ErrInvalidValue)
+	assertErrIs(t, sec.AddList("bad-opt", "v"), ErrInvalidName)
 	assertErrIs(t, sec.AddList("ok", "bad\x1fctrl"), ErrInvalidValue)
+	assertErrIs(t, sec.RenameOption("a", "bad-opt"), ErrInvalidName)
+
+	// SetList overwrites an existing scalar in place and RenameOption to same key is a no-op.
+	mustNilErr(t, sec.Set("first_key", "1"))
+	mustNilErr(t, sec.Set("second_key", "2"))
+	mustNilErr(t, sec.SetList("first_key", []string{"a", "b"}))
+	mustNilErr(t, sec.RenameOption("first_key", "first_key"))
+	if entries := sec.Entries(); len(entries) != 2 || entries[0].Key != "first_key" || entries[0].Kind != KindList {
+		t.Fatalf("SetList in-place replace failed: %+v", entries)
+	}
 }
 
 func TestFormatExportAndStringers(t *testing.T) {
@@ -212,8 +249,21 @@ func TestEnumStringers(t *testing.T) {
 	if DeltaMerge.String() != "merge" || DeltaReject.String() != "reject" || DeltaPolicy(99).String() != "unknown" {
 		t.Error("DeltaPolicy.String() mismatch")
 	}
-	if ChangeSectionAdded.String() != "section_added" || ChangeKind(99).String() != "unknown" {
-		t.Error("ChangeKind.String() mismatch")
+	wantChanges := map[ChangeKind]string{
+		ChangeSectionAdded:       "section_added",
+		ChangeSectionDeleted:     "section_deleted",
+		ChangeSectionRenamed:     "section_renamed",
+		ChangeSectionTypeChanged: "section_type_changed",
+		ChangeSectionReordered:   "section_reordered",
+		ChangeOptionSet:          "option_set",
+		ChangeOptionDeleted:      "option_deleted",
+		ChangeListChanged:        "list_changed",
+		ChangeKind(99):           "unknown",
+	}
+	for kind, want := range wantChanges {
+		if got := kind.String(); got != want {
+			t.Errorf("ChangeKind(%d).String() = %q, want %q", kind, got, want)
+		}
 	}
 }
 

@@ -148,6 +148,17 @@ func TestParseLongValueBeyond64KiB(t *testing.T) {
 	assertScalar(t, sec, "payload", big)
 }
 
+func TestParseUnquotedEscapesAndTrailingBackslash(t *testing.T) {
+	input := "\r\n# crlf comment\r\nconfig item 'a'\r\n\toption spaced foo\\ bar\r\n\toption tail abc\\"
+	pkg, err := ParseBytes([]byte(input))
+	if err != nil {
+		t.Fatalf("ParseBytes(): %v", err)
+	}
+	sec, _ := pkg.Section("a")
+	assertScalar(t, sec, "spaced", "foo bar")
+	assertScalar(t, sec, "tail", "abc")
+}
+
 func TestFormatQuotesSpecialSectionTypes(t *testing.T) {
 	for _, typ := range []string{`"`, `'`, `#tag`, `a;b`, `a\b`} {
 		pkg, err := NewPackage("special")
@@ -181,18 +192,22 @@ func TestParseErrors(t *testing.T) {
 		{name: "nul_byte", input: "config rule\n\toption a 'x\x00y'\n"},
 		{name: "invalid_command", input: "bogus foo\n"},
 		{name: "package_without_name", input: "package\n"},
+		{name: "package_empty_quoted", input: "package ''\n"},
 		{name: "package_invalid_name", input: "package '../etc'\n"},
 		{name: "multiple_packages", input: "package a\npackage b\n"},
 		{name: "config_without_type", input: "config\n"},
+		{name: "config_empty_quoted_type", input: "config ''\n"},
 		{name: "config_invalid_type", input: "config 'bad type'\n"},
 		{name: "config_invalid_name", input: "config rule 'bad-name'\n"},
 		{name: "config_type_conflict", input: "config a 'dup'\nconfig b 'dup'\n"},
 		{name: "option_before_config", input: "option a '1'\n"},
 		{name: "option_without_name", input: "config rule\n\toption\n"},
+		{name: "option_empty_quoted_name", input: "config rule\n\toption '' '1'\n"},
 		{name: "option_invalid_name", input: "config rule\n\toption bad-key '1'\n"},
 		{name: "too_many_args", input: "config rule\n\toption a '1' extra\n"},
 		{name: "unterminated_single_quote", input: "config alias' 'a'\n"},
 		{name: "unterminated_double_quote", input: "config rule\n\toption a \"unterminated\n"},
+		{name: "unterminated_double_quote_trailing_backslash", input: "config rule\n\toption a \"unterm\\"},
 		{name: "double_semicolon", input: "config rule;; option a '1'\n"},
 	}
 

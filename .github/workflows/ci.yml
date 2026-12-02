@@ -72,9 +72,9 @@ jobs:
           go-version: ${{ matrix.go-version }}
           cache: true
       - name: Run unit and race tests
-        # yamllint disable rule:line-length
-        run: go test -v -race -coverprofile=coverage.txt -covermode=atomic -coverpkg=./... ./...
-        # yamllint enable rule:line-length
+        run: |
+          go test -v -race -coverprofile=coverage.txt -covermode=atomic .
+          go test -v -race ./internal/...
       - name: Run smoke fuzzing
         run: |
           go test -fuzz=FuzzParse -fuzztime=10s .
@@ -127,8 +127,8 @@ jobs:
         run: |
           . "$RUNNER_TEMP/openwrt-lab/env.sh"
           go test -v -race -count=1 -p 1 -tags integration -timeout 180s \
-            -covermode=atomic -coverpkg=./... \
-            -coverprofile="$RUNNER_TEMP/cover-integration.txt" ./...
+            -covermode=atomic \
+            -coverprofile="$RUNNER_TEMP/cover-integration.txt" .
       - name: Stop OpenWrt lab
         if: always()
         env:

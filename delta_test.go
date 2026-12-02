@@ -111,3 +111,94 @@ func TestReplayDeltaSkipsMalformedLines(t *testing.T) {
 		t.Error("expected malformed delta warnings to be logged")
 	}
 }
+
+func TestReplayDeltaEdgeCases(t *testing.T) {
+	base, err := parsePackage([]byte(`
+config interface 'lan'
+	option proto 'static'
+	list single 'only'
+
+config rule 'named_r'
+	option name 'keep'
+`), "", "network", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Double-quoted continuations, blank lines, type updates, empty-value deletes,
+	// and deleting the final element of a list by index.
+	deltaData := strings.Join([]string{
+		"",
+		"   ",
+		`network.lan.note="hello \`,
+		`\"world\"\\end"`,
+		"network.named_r='redirect'",
+		"-network.lan.single='0'",
+		"+network.cfg05aaaa='zone'",
+		"+network.cfg05aaaa='zone_v2'",
+		"+network.cfg05aaaa.name='guest'",
+		"+network.cfg06bbbb='temp'",
+		"+network.cfg06bbbb=''",
+		"network.dropme='interface'",
+		"network.dropme=''",
+	}, "\n") + "\n"
+
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+	if applied := replayDelta(base, []byte(deltaData), logger); applied != 10 {
+		t.Fatalf("applied = %d, want 10 (logs: %s)", applied, logBuf.String())
+	}
+
+	lan, _ := base.Section("lan")
+	assertScalar(t, lan, "note", `hello "world"\end`)
+	if _, ok := lan.GetEntry("single"); ok {
+		t.Error("deleting last list element by index should remove key")
+	}
+	namedR, _ := base.Section("named_r")
+	if namedR.Type() != "redirect" {
+		t.Errorf("named_r.Type() = %q, want redirect", namedR.Type())
+	}
+	zone, ok := base.Section("cfg05aaaa")
+	if !ok || !zone.Anonymous() || zone.Type() != "zone_v2" {
+		t.Fatalf("cfg05aaaa = (%v, anon=%v, type=%q)", ok, zone.Anonymous(), zone.Type())
+	}
+	assertScalar(t, zone, "name", "guest")
+	if _, found := base.Section("cfg06bbbb"); found {
+		t.Error("cfg06bbbb should have been deleted via +pkg.sec=''")
+	}
+	if _, found := base.Section("dropme"); found {
+		t.Error("dropme should have been deleted via pkg.sec=''")
+	}
+}
+
+func TestReplayDeltaCorruptAndMissingTargets(t *testing.T) {
+	base, _ := NewPackage("network")
+	_, _ = base.AddSection("interface", "lan")
+
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+
+	// NUL byte aborts delta file safely.
+	if n := replayDelta(base, []byte("network.lan.a='1\x002'\n"), logger); n != 0 {
+		t.Fatalf("NUL delta applied = %d, want 0", n)
+	}
+
+	// Missing targets, bad option names, invalid types, bad indices, control chars, unterminated quotes.
+	bad := strings.Join([]string{
+		"network.lan.bad-opt='1'",
+		"network.lan.ctrl='\x01'",
+		"+network.cfg01aaaa='bad type'",
+		"network.badtype='bad type'",
+		"network.ghost.k='v'",
+		"-network.ghost",
+		"-network.lan.list='notanint'",
+		"@network.ghost.k='k2'",
+		"|network.ghost.l='v'",
+		"~network.ghost.l='v'",
+		"^network.ghost='0'",
+		"network.lan.unterm='open",
+	}, "\n")
+	if n := replayDelta(base, []byte(bad), logger); n != 0 {
+		t.Fatalf("corrupt/missing delta applied = %d, want 0", n)
+	}
+}

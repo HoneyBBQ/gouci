@@ -50,9 +50,5 @@ func (e *ParseError) Unwrap() error {
 }
 
 func wrapErr(err error, format string, a ...any) error {
-	if err == nil {
-		return nil
-	}
-
 	return fmt.Errorf("%s: %w", fmt.Sprintf(format, a...), err)
 }

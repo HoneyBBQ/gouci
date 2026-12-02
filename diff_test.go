@@ -93,3 +93,34 @@ func TestDiffIndependentPackagesAndNil(t *testing.T) {
 		t.Fatalf("Diff(a, nil) = %+v, want 2 deletions", changes)
 	}
 }
+
+func TestDiffScalarListTransitionsAndListReorder(t *testing.T) {
+	base := mustNewPackage(t, "net")
+	s := mustAddSection(t, base, "interface", "lan")
+	mustNilErr(t, s.Set("a", "1"))
+	mustNilErr(t, s.SetList("b", []string{"x", "y"}))
+
+	after := base.Clone()
+	s2, _ := after.Section("lan")
+	mustNilErr(t, s2.AddList("a", "2"))
+	mustNilErr(t, s2.Set("b", "scalar_now"))
+
+	changes := Diff(base, after)
+	if len(changes) != 2 {
+		t.Fatalf("expected 2 changes, got %+v", changes)
+	}
+	if changes[0].Kind != ChangeListChanged || changes[0].Old.Kind != KindScalar || changes[0].New.Kind != KindList {
+		t.Errorf("unexpected scalar->list change: %+v", changes[0])
+	}
+	if changes[1].Kind != ChangeOptionSet || changes[1].Old.Kind != KindList || changes[1].New.Kind != KindScalar {
+		t.Errorf("unexpected list->scalar change: %+v", changes[1])
+	}
+
+	reordered := base.Clone()
+	s3, _ := reordered.Section("lan")
+	mustNilErr(t, s3.SetList("b", []string{"y", "x"}))
+	changes = Diff(base, reordered)
+	if len(changes) != 1 || changes[0].Kind != ChangeListChanged {
+		t.Fatalf("list reorder diff = %+v, want single ChangeListChanged", changes)
+	}
+}

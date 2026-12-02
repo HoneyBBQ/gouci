@@ -32,5 +32,5 @@ flags:
 
 # Developer tools and test files, not the library.
 ignore:
-  - "internal/tools"
+  - "internal/tools/**"
   - "**/*_test.go"
